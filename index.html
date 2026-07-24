@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TERMINAL v3.0 - GEMINI OS</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: 'Courier New', Courier, monospace;
+        }
+        
+        body {
+            background-color: #050505;
+            color: #00ff66;
+            max-width: 850px;
+            margin: 0 auto;
+            padding: 20px;
+            min-height: 100vh;
+            text-shadow: 0 0 5px rgba(0, 255, 102, 0.6);
+        }
+
+        /* Overlay para simular monitor CRT antiguo */
+        body::before {
+            content: " ";
+            display: block;
+            position: fixed;
+            top: 0; left: 0; bottom: 0; right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            z-index: 10;
+            background-size: 100% 3px, 6px 100%;
+            pointer-events: none;
+        }
+
+        .container {
+            background: #001100;
+            border: 2px solid #00ff66;
+            border-radius: 8px;
+            box-shadow: 0 0 15px rgba(0, 255, 102, 0.3), inset 0 0 15px rgba(0, 255, 102, 0.1);
+            overflow: hidden;
+        }
+
+        .header {
+            background: #002200;
+            border-bottom: 2px solid #00ff66;
+            padding: 15px;
+            text-align: center;
+            text-transform: uppercase;
+        }
+
+        .header h1 {
+            margin: 0;
+            font-size: 1.4rem;
+            letter-spacing: 2px;
+        }
+
+        .header p {
+            margin: 5px 0 0;
+            font-size: 0.8rem;
+            opacity: 0.8;
+        }
+
+        .status-bar {
+            background: #000800;
+            padding: 8px 15px;
+            font-size: 0.8rem;
+            border-bottom: 1px dashed #00ff66;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .status-badge {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #00ff66;
+            box-shadow: 0 0 8px #00ff66;
+            margin-right: 6px;
+        }
+
+        .chat-area {
+            height: 420px;
+            overflow-y: auto;
+            padding: 20px;
+            background: #000800;
+        }
+
+        /* Scrollbar estilo retro */
+        .chat-area::-webkit-scrollbar {
+            width: 8px;
+        }
+        .chat-area::-webkit-scrollbar-track {
+            background: #001100;
+        }
+        .chat-area::-webkit-scrollbar-thumb {
+            background: #00ff66;
+        }
+
+        .message {
+            margin-bottom: 16px;
+            line-height: 1.5;
+        }
+
+        .message-label {
+            font-size: 0.75rem;
+            margin-bottom: 4px;
+            font-weight: bold;
+            letter-spacing: 1px;
+        }
+
+        .user-message .message-label {
+            color: #33ff88;
+        }
+
+        .ai-message .message-label {
+            color: #00ff66;
+        }
+
+        .message-bubble {
+            display: block;
+            padding: 10px 14px;
+            background: #001800;
+            border: 1px solid #00aa44;
+            border-radius: 4px;
+            word-wrap: break-word;
+            box-shadow: inset 0 0 5px rgba(0, 255, 102, 0.2);
+        }
+
+        .user-message .message-bubble {
+            background: #002800;
+            border-color: #00ff66;
+        }
+
+        .typing-indicator {
+            display: inline-block;
+            padding: 10px 14px;
+            color: #00ff66;
+        }
+
+        .typing-indicator span {
+            animation: blink 1s infinite;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 0; }
+            50% { opacity: 1; }
+        }
+
+        .input-area {
+            padding: 15px;
+            background: #001100;
+            border-top: 2px solid #00ff66;
+            display: flex;
+            gap: 10px;
+        }
+
+        .input-area input {
+            flex: 1;
+            padding: 10px 14px;
+            background: #000800;
+            border: 1px solid #00ff66;
+            color: #00ff66;
+            font-size: 1rem;
+            outline: none;
+            box-shadow: inset 0 0 5px rgba(0, 255, 102, 0.3);
+        }
+
+        .input-area input::placeholder {
+            color: #006622;
+        }
+
+        .input-area input:focus {
+            box-shadow: 0 0 8px rgba(0, 255, 102, 0.8), inset 0 0 5px rgba(0, 255, 102, 0.4);
+        }
+
+        .input-area button {
+            padding: 10px 20px;
+            background: #003300;
+            color: #00ff66;
+            border: 1px solid #00ff66;
+            font-size: 0.9rem;
+            font-weight: bold;
+            cursor: pointer;
+            text-transform: uppercase;
+            text-shadow: 0 0 5px #00ff66;
+            transition: all 0.2s;
+        }
+
+        .input-area button:hover {
+            background: #00ff66;
+            color: #001100;
+            box-shadow: 0 0 10px #00ff66;
+        }
+
+        .input-area button:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            background: #001100;
+            color: #006622;
+            border-color: #006622;
+        }
+
+        .footer {
+            text-align: center;
+            padding: 8px;
+            font-size: 0.7rem;
+            color: #008833;
+            background: #000800;
+            border-top: 1px solid #003300;
+            text-transform: uppercase;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>> VAULT-TEC TERMINAL v3.0</h1>
+            <p>GEMINI OS // SECURE PROTOCOL ACTIVE</p>
+        </div>
+        
+        <div class="status-bar">
+            <div>
+                <span class="status-badge"></span>
+                <span id="statusMessage">SYSTEM READY</span>
+            </div>
+            <div>[LINK: ONLINE]</div>
+        </div>
+        
+        <div class="chat-area" id="chatArea">
+            <div class="message ai-message">
+                <div class="message-label">> GEMINI-AI</div>
+                <div class="message-bubble">
+                    WELCOME USER. INITIALIZING CHAT INTERFACE...<br><br>
+                    SYSTEM READY FOR QUERIES. HOW MAY I ASSIST YOU TODAY?
+                </div>
+            </div>
+        </div>
+        
+        <div class="input-area">
+            <input type="text" id="userInput" placeholder="> Enter command or prompt..." autocomplete="off">
+            <button id="sendBtn">SEND</button>
+            <button id="clearBtn">CLEAR</button>
+        </div>
+        
+        <div class="footer">
+            [PROXIED VIA PRIVATE BACKEND // GEMINI FLASH API]
+        </div>
+    </div>
+
+    <script>
+        const BACKEND_URL = 'https://webmodel-backend.onrender.com/api/chat';
+        let messages = [];
+
+        const chatArea = document.getElementById('chatArea');
+        const userInput = document.getElementById('userInput');
+        const sendBtn = document.getElementById('sendBtn');
+        const clearBtn = document.getElementById('clearBtn');
+
+        function addMessage(role, content) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${role === 'user' ? 'user-message' : 'ai-message'}`;
+            
+            const label = document.createElement('div');
+            label.className = 'message-label';
+            label.textContent = role === 'user' ? '> USER_INPUT:' : '> GEMINI-AI:';
+            
+            const bubble = document.createElement('div');
+            bubble.className = 'message-bubble';
+            bubble.textContent = content;
+            
+            messageDiv.appendChild(label);
+            messageDiv.appendChild(bubble);
+            chatArea.appendChild(messageDiv);
+            chatArea.scrollTop = chatArea.scrollHeight;
+        }
+
+        function showTypingIndicator() {
+            const indicator = document.createElement('div');
+            indicator.className = 'message ai-message';
+            indicator.id = 'typingIndicator';
+            indicator.innerHTML = `
+                <div class="message-label">> GEMINI-AI:</div>
+                <div class="typing-indicator">> PROCESSING DATA<span>_</span></div>
+            `;
+            chatArea.appendChild(indicator);
+            chatArea.scrollTop = chatArea.scrollHeight;
+        }
+
+        function removeTypingIndicator() {
+            const indicator = document.getElementById('typingIndicator');
+            if (indicator) indicator.remove();
+        }
+
+        async function sendMessage() {
+            const userText = userInput.value.trim();
+            if (!userText) return;
+
+            addMessage('user', userText);
+            userInput.value = '';
+            sendBtn.disabled = true;
+
+            messages.push({ role: 'user', parts: [{ text: userText }] });
+
+            if (messages.length > 20) messages = messages.slice(-20);
+
+            try {
+                showTypingIndicator();
+
+                const response = await fetch(BACKEND_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ messages })
+                });
+
+                const data = await response.json();
+                removeTypingIndicator();
+
+                if (!response.ok) {
+                    addMessage('assistant', `[ERROR]: ${data.error || 'UNEXPECTED SYSTEM FAILURE'}`);
+                    return;
+                }
+
+                addMessage('assistant', data.text);
+                messages.push({ role: 'model', parts: [{ text: data.text }] });
+
+            } catch (error) {
+                removeTypingIndicator();
+                addMessage('assistant', '[ERROR]: CONNECTION TIMEOUT / SERVER UNREACHABLE.');
+            } finally {
+                sendBtn.disabled = false;
+                userInput.focus();
+            }
+        }
+
+        function clearConversation() {
+            messages = [];
+            chatArea.innerHTML = `
+                <div class="message ai-message">
+                    <div class="message-label">> SYSTEM</div>
+                    <div class="message-bubble">> CONVERSATION LOGS PURGED. READY FOR NEW INPUT.</div>
+                </div>
+            `;
+        }
+
+        sendBtn.addEventListener('click', sendMessage);
+        clearBtn.addEventListener('click', clearConversation);
+        userInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage(); });
+    </script>
+</body>
+</html>
