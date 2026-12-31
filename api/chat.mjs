@@ -1,9 +1,9 @@
 // POST /api/chat — forwards the conversation to Gemini, keeping the API key on the server.
 // Needs the GEMINI_API_KEY env var (Vercel → Settings → Environment Variables).
 
-// Tried in order. On the free tier the newest Flash is often overloaded (503) and each
-// model has its own quota (429), so a failing model hands over to the next one.
-const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+// Tried in order until one answers. Flash-Lite goes first because on the free tier the
+// larger Flash models are usually overloaded and take 20 s or more just to fail.
+const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
 const COOLDOWN_MS = 5 * 60_000; // how long to skip a model after it fails
 const MAX_MESSAGES = 20; // same window index.html keeps
 const MAX_CHARS = 50_000;
