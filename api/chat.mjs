@@ -1,11 +1,15 @@
 // POST /api/chat — forwards the conversation to Gemini, keeping the API key on the server.
-// Env vars (Vercel → Settings → Environment Variables):
-//   GEMINI_API_KEY  required
-//   GEMINI_MODEL    optional, overrides the default model
-const DEFAULT_MODEL = 'gemini-3.8-flash';
+// Needs the GEMINI_API_KEY env var (Vercel → Settings → Environment Variables).
+
+// Tried in order. On the free tier the newest Flash is often overloaded (503) and each
+// model has its own quota (429), so a failing model hands over to the next one.
+const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+const COOLDOWN_MS = 5 * 60_000; // how long to skip a model after it fails
 const MAX_MESSAGES = 20; // same window index.html keeps
 const MAX_CHARS = 50_000;
-const TIMEOUT_MS = 60_000;
+const TIMEOUT_MS = 25_000; // per model
+
+const coolingUntil = new Map(); // model -> timestamp, kept while the instance is warm
 
 const fail = (status, error) => Response.json({ error }, { status });
 
@@ -25,13 +29,51 @@ function toContents(messages) {
     return contents.at(-1)?.role === 'user' ? contents : null;
 }
 
-function upstreamError(status, reason) {
-    if (reason === 'API_KEY_INVALID' || status === 401 || status === 403) {
-        return fail(500, 'GEMINI API KEY REJECTED. CHECK GEMINI_API_KEY.');
-    }
-    if (status === 429) return fail(429, 'GEMINI QUOTA EXCEEDED. TRY AGAIN LATER.');
-    if (status === 503) return fail(503, 'GEMINI IS OVERLOADED. TRY AGAIN IN A MOMENT.');
+const isBadKey = ({ status, reason }) => reason === 'API_KEY_INVALID' || status === 401 || status === 403;
+
+function toErrorResponse(failure) {
+    if (isBadKey(failure)) return fail(500, 'GEMINI API KEY REJECTED. CHECK GEMINI_API_KEY.');
+    if (failure.status === 429) return fail(429, 'GEMINI QUOTA EXCEEDED. TRY AGAIN LATER.');
+    if (failure.status === 503) return fail(503, 'GEMINI IS OVERLOADED. TRY AGAIN IN A MOMENT.');
+    if (failure.status === 504) return fail(504, 'GEMINI TOOK TOO LONG TO RESPOND.');
     return fail(502, 'GEMINI REQUEST FAILED.');
+}
+
+// Returns { data } on success or { status, reason, message } on failure.
+async function askGemini(model, contents, apiKey) {
+    try {
+        const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+                body: JSON.stringify({ contents }),
+                signal: AbortSignal.timeout(TIMEOUT_MS)
+            }
+        );
+        const data = await response.json();
+        if (response.ok) return { data };
+
+        return {
+            status: response.status,
+            reason: data.error?.details?.find((detail) => detail.reason)?.reason,
+            message: data.error?.message
+        };
+    } catch (error) {
+        return { status: error.name === 'TimeoutError' ? 504 : 502, message: String(error) };
+    }
+}
+
+function toReply(model, data) {
+    const candidate = data.candidates?.[0];
+    const text = (candidate?.content?.parts ?? [])
+        .filter((part) => part.text && !part.thought)
+        .map((part) => part.text)
+        .join('');
+
+    if (text) return Response.json({ text, model });
+    console.error(model, 'returned no text', candidate?.finishReason, data.promptFeedback?.blockReason);
+    return fail(502, 'GEMINI RETURNED NO TEXT. TRY REPHRASING YOUR PROMPT.');
 }
 
 export async function POST(request) {
@@ -45,41 +87,20 @@ export async function POST(request) {
     const chars = contents.reduce((total, { parts }) => total + parts[0].text.length, 0);
     if (chars > MAX_CHARS) return fail(413, 'CONVERSATION TOO LONG. PRESS CLEAR AND TRY AGAIN.');
 
-    const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
+    const ready = MODELS.filter((model) => Date.now() >= (coolingUntil.get(model) ?? 0));
+    let failure;
 
-    try {
-        const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-            {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-                body: JSON.stringify({ contents }),
-                signal: AbortSignal.timeout(TIMEOUT_MS)
-            }
-        );
-        const data = await response.json().catch(() => null);
+    for (const model of ready.length ? ready : MODELS) {
+        const started = Date.now();
+        const result = await askGemini(model, contents, apiKey);
+        if (result.data) return toReply(model, result.data);
 
-        if (!response.ok) {
-            const reason = data?.error?.details?.find((detail) => detail.reason)?.reason;
-            console.error('Gemini error', response.status, reason, data?.error?.message);
-            return upstreamError(response.status, reason);
-        }
-
-        const candidate = data?.candidates?.[0];
-        const text = (candidate?.content?.parts ?? [])
-            .filter((part) => part.text && !part.thought)
-            .map((part) => part.text)
-            .join('');
-
-        if (!text) {
-            console.error('Gemini returned no text', candidate?.finishReason, data?.promptFeedback?.blockReason);
-            return fail(502, 'GEMINI RETURNED NO TEXT. TRY REPHRASING YOUR PROMPT.');
-        }
-        return Response.json({ text });
-    } catch (error) {
-        console.error('Gemini request failed', error);
-        return error.name === 'TimeoutError'
-            ? fail(504, 'GEMINI TOOK TOO LONG TO RESPOND.')
-            : fail(502, 'COULD NOT REACH GEMINI.');
+        failure = result;
+        console.error(model, 'failed in', Date.now() - started, 'ms:', failure.status, failure.reason ?? '', failure.message);
+        // A rejected key or a malformed request fails the same way on every model.
+        if (isBadKey(failure) || failure.status === 400) break;
+        coolingUntil.set(model, Date.now() + COOLDOWN_MS);
     }
+
+    return toErrorResponse(failure);
 }
